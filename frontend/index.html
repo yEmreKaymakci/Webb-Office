@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Webb Office — Doküman Editörü</title>
+  <meta name="description" content="Webb Office: Modern, tarayıcı tabanlı zengin metin editörü." />
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Quill Rich Text Editor -->
+  <link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet" />
+  <script src="https://cdn.quilljs.com/1.3.7/quill.min.js"></script>
+  <!-- Google Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: { 50:'#eff6ff', 100:'#dbeafe', 500:'#3b82f6', 600:'#2563eb', 700:'#1d4ed8', 900:'#1e3a8a' }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: 'Inter', sans-serif; background: #0f172a; }
+
+    /* Sidebar */
+    #sidebar { background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%); }
+
+    /* Quill editor override */
+    .ql-container.ql-snow { border: none !important; font-family: 'Inter', sans-serif; font-size: 15px; }
+    .ql-toolbar.ql-snow { border: none !important; border-bottom: 1px solid #334155 !important; background: #1e293b; border-radius: 0; padding: 8px 16px; }
+    .ql-toolbar.ql-snow .ql-stroke { stroke: #94a3b8; }
+    .ql-toolbar.ql-snow .ql-fill  { fill:   #94a3b8; }
+    .ql-toolbar.ql-snow .ql-picker-label { color: #94a3b8; }
+    .ql-toolbar.ql-snow button:hover .ql-stroke { stroke: #60a5fa; }
+    .ql-toolbar.ql-snow button.ql-active .ql-stroke { stroke: #3b82f6; }
+    .ql-editor { background: #1e293b; color: #e2e8f0; min-height: 60vh; padding: 40px 60px; line-height: 1.8; }
+    .ql-editor.ql-blank::before { color: #475569; font-style: normal; left: 60px; }
+    .ql-editor h1, .ql-editor h2, .ql-editor h3 { color: #f1f5f9; }
+    .ql-editor a { color: #60a5fa; }
+    .ql-editor blockquote { border-left: 4px solid #3b82f6; padding-left: 16px; color: #94a3b8; }
+
+    /* Toast */
+    #toast { transition: all .4s cubic-bezier(.68,-.55,.27,1.55); }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #0f172a; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+
+    /* Pulse animation for save button */
+    @keyframes pulse-ring { 0%{box-shadow:0 0 0 0 rgba(59,130,246,.6)} 70%{box-shadow:0 0 0 10px rgba(59,130,246,0)} 100%{box-shadow:0 0 0 0 rgba(59,130,246,0)} }
+    .saving-pulse { animation: pulse-ring 1s infinite; }
+
+    /* Sidebar doc item hover */
+    .doc-item:hover { background: rgba(59,130,246,0.12); }
+    .doc-item.active { background: rgba(59,130,246,0.2); border-left: 3px solid #3b82f6; }
+  </style>
+</head>
+<body class="h-screen flex flex-col overflow-hidden text-slate-200">
+
+  <!-- ═══════════════════ TOP NAVBAR ═══════════════════ -->
+  <nav class="flex items-center justify-between px-6 py-3 border-b border-slate-700/60 bg-slate-900/95 backdrop-blur z-50 shadow-lg">
+
+    <!-- Logo -->
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-blue-700 flex items-center justify-center shadow-lg shadow-blue-500/30">
+        <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+        </svg>
+      </div>
+      <span class="font-bold text-lg tracking-tight">
+        <span class="text-white">Webb</span><span class="text-blue-400"> Office</span>
+      </span>
+    </div>
+
+    <!-- Document title -->
+    <div class="flex-1 mx-8 max-w-md">
+      <input id="docTitle" type="text" value="İsimsiz Doküman"
+        class="w-full bg-transparent text-slate-200 text-sm font-medium text-center border-b border-transparent hover:border-slate-600 focus:border-blue-500 focus:outline-none px-2 py-1 transition-colors rounded-none" />
+    </div>
+
+    <!-- Actions -->
+    <div class="flex items-center gap-3">
+      <!-- Status indicator -->
+      <span id="statusBadge" class="hidden items-center gap-1.5 text-xs text-slate-400 bg-slate-800 px-3 py-1.5 rounded-full">
+        <span id="statusDot" class="w-1.5 h-1.5 rounded-full bg-slate-500"></span>
+        <span id="statusText">Kaydedilmedi</span>
+      </span>
+
+      <!-- New doc -->
+      <button id="btnNew" onclick="newDocument()"
+        class="flex items-center gap-2 px-4 py-2 text-sm text-slate-300 hover:text-white hover:bg-slate-700 rounded-lg transition-all">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+        </svg>
+        Yeni
+      </button>
+
+      <!-- Save -->
+      <button id="btnSave" onclick="saveDocument()"
+        class="flex items-center gap-2 px-5 py-2 text-sm font-semibold bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-all shadow-lg shadow-blue-600/30 active:scale-95">
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17 3H5a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2V7l-4-4z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17 3v4H8V3M12 12v6m-3-3h6"/>
+        </svg>
+        <span id="btnSaveLabel">Kaydet</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ═══════════════════ MAIN LAYOUT ═══════════════════ -->
+  <div class="flex flex-1 overflow-hidden">
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="w-64 flex flex-col border-r border-slate-700/60 overflow-y-auto flex-shrink-0">
+      <div class="px-4 py-4 border-b border-slate-700/40">
+        <p class="text-xs font-semibold text-slate-500 uppercase tracking-widest">Kaydedilen Dokümanlar</p>
+      </div>
+      <div id="docList" class="flex-1 py-2 px-2 space-y-0.5">
+        <p id="noDocsMsg" class="text-xs text-slate-600 px-2 py-3">Henüz kaydedilmiş doküman yok.</p>
+      </div>
+      <div class="px-4 py-3 border-t border-slate-700/40">
+        <button onclick="loadDocuments()"
+          class="w-full text-xs text-slate-500 hover:text-slate-300 flex items-center justify-center gap-1 py-1.5 hover:bg-slate-800 rounded-md transition-all">
+          <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582M20 20v-5h-.581M4.582 9A8 8 0 1120 15"/>
+          </svg>
+          Yenile
+        </button>
+      </div>
+    </aside>
+
+    <!-- Editor area -->
+    <main class="flex-1 flex flex-col overflow-hidden bg-slate-900">
+      <!-- Word count bar -->
+      <div class="flex items-center justify-between px-6 py-1.5 bg-slate-900 border-b border-slate-800 text-xs text-slate-600">
+        <span>Quill Rich Text Editor</span>
+        <div class="flex gap-4">
+          <span>Kelime: <span id="wordCount" class="text-slate-400">0</span></span>
+          <span>Karakter: <span id="charCount" class="text-slate-400">0</span></span>
+        </div>
+      </div>
+
+      <!-- Quill toolbar + editor -->
+      <div class="flex-1 overflow-y-auto">
+        <div id="toolbar">
+          <span class="ql-formats">
+            <select class="ql-header"><option value="1">Başlık 1</option><option value="2">Başlık 2</option><option value="3">Başlık 3</option><option selected>Normal</option></select>
+            <select class="ql-font"></select>
+          </span>
+          <span class="ql-formats">
+            <button class="ql-bold"></button>
+            <button class="ql-italic"></button>
+            <button class="ql-underline"></button>
+            <button class="ql-strike"></button>
+          </span>
+          <span class="ql-formats">
+            <select class="ql-color"></select>
+            <select class="ql-background"></select>
+          </span>
+          <span class="ql-formats">
+            <button class="ql-list" value="ordered"></button>
+            <button class="ql-list" value="bullet"></button>
+            <button class="ql-indent" value="-1"></button>
+            <button class="ql-indent" value="+1"></button>
+          </span>
+          <span class="ql-formats">
+            <select class="ql-align"></select>
+          </span>
+          <span class="ql-formats">
+            <button class="ql-link"></button>
+            <button class="ql-image"></button>
+            <button class="ql-blockquote"></button>
+            <button class="ql-code-block"></button>
+          </span>
+          <span class="ql-formats">
+            <button class="ql-clean"></button>
+          </span>
+        </div>
+        <div id="editor" style="min-height:65vh;"></div>
+      </div>
+
+      <!-- Bottom status bar -->
+      <div class="px-6 py-2 bg-slate-950 border-t border-slate-800 flex items-center justify-between text-xs text-slate-600">
+        <span id="lastSaved">Henüz kaydedilmedi</span>
+        <span class="flex items-center gap-1">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          Webb Office v1.0
+        </span>
+      </div>
+    </main>
+  </div>
+
+  <!-- ═══════════════════ TOAST NOTIFICATION ═══════════════════ -->
+  <div id="toast" class="fixed bottom-6 right-6 z-50 flex items-center gap-3 px-5 py-4 rounded-2xl shadow-2xl opacity-0 translate-y-4 pointer-events-none max-w-sm"
+       style="transition: opacity .4s, transform .4s;">
+    <div id="toastIcon" class="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0"></div>
+    <div>
+      <p id="toastTitle" class="text-sm font-semibold"></p>
+      <p id="toastMsg" class="text-xs opacity-75 mt-0.5"></p>
+    </div>
+  </div>
+
+  <script>
+    // ── Config ────────────────────────────────────────────────
+    const API_BASE = 'http://localhost:5000/api';
+
+    // ── Quill Init ────────────────────────────────────────────
+    const quill = new Quill('#editor', {
+      modules: { toolbar: '#toolbar' },
+      theme: 'snow',
+      placeholder: 'Yazmaya başlayın… Webb Office sizinle.'
+    });
+
+    // Word / char counter
+    quill.on('text-change', () => {
+      const text  = quill.getText().trim();
+      const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
+      document.getElementById('wordCount').textContent = words;
+      document.getElementById('charCount').textContent = text.length;
+      markUnsaved();
+    });
+
+    // ── State ─────────────────────────────────────────────────
+    let isSaved = true;
+
+    function markUnsaved() {
+      if (isSaved) {
+        isSaved = false;
+        showStatus('Kaydedilmedi', 'slate');
+      }
+    }
+
+    function showStatus(text, color) {
+      const badge = document.getElementById('statusBadge');
+      const dot   = document.getElementById('statusDot');
+      const label = document.getElementById('statusText');
+      badge.classList.remove('hidden');
+      badge.classList.add('flex');
+      label.textContent = text;
+      dot.className = `w-1.5 h-1.5 rounded-full bg-${color}-500`;
+    }
+
+    // ── Save Document ─────────────────────────────────────────
+    async function saveDocument() {
+      const btn       = document.getElementById('btnSave');
+      const btnLabel  = document.getElementById('btnSaveLabel');
+      const title     = document.getElementById('docTitle').value.trim() || 'İsimsiz Doküman';
+
+      // Build payload
+      const payload = {
+        title:    title,
+        content:  quill.getContents(),       // Quill Delta
+        html:     quill.root.innerHTML,      // rendered HTML
+        text:     quill.getText(),           // plain text
+        savedAt:  new Date().toISOString(),
+        wordCount: parseInt(document.getElementById('wordCount').textContent),
+        charCount: parseInt(document.getElementById('charCount').textContent),
+      };
+
+      // UI feedback — loading state
+      btn.disabled = true;
+      btn.classList.add('saving-pulse', 'opacity-80');
+      btnLabel.textContent = 'Kaydediliyor…';
+
+      try {
+        const response = await fetch(`${API_BASE}/documents`, {
+          method:  'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body:    JSON.stringify(payload),
+        });
+
+        if (!response.ok) {
+          const errData = await response.json().catch(() => ({}));
+          throw new Error(errData.error || `HTTP ${response.status}`);
+        }
+
+        const saved = await response.json();
+
+        // Success
+        isSaved = true;
+        const timeStr = new Date().toLocaleTimeString('tr-TR');
+        document.getElementById('lastSaved').textContent = `Son kaydedilme: ${timeStr} — ID #${saved.id}`;
+        showStatus('Kaydedildi', 'emerald');
+        showToast('success', 'Başarıyla Kaydedildi! 🎉', `"${title}" dokümanı veritabanına yazıldı. (ID #${saved.id})`);
+        loadDocuments(); // refresh sidebar
+
+      } catch (err) {
+        console.error('Save error:', err);
+        showToast('error', 'Kayıt Başarısız', err.message || 'Sunucuya bağlanılamadı.');
+        showStatus('Hata', 'red');
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove('saving-pulse', 'opacity-80');
+        btnLabel.textContent = 'Kaydet';
+      }
+    }
+
+    // ── New Document ──────────────────────────────────────────
+    function newDocument() {
+      if (!isSaved && quill.getText().trim().length > 0) {
+        if (!confirm('Kaydedilmemiş değişiklikler var. Yeni doküman açılsın mı?')) return;
+      }
+      quill.setContents([]);
+      document.getElementById('docTitle').value = 'İsimsiz Doküman';
+      document.getElementById('lastSaved').textContent = 'Henüz kaydedilmedi';
+      document.getElementById('wordCount').textContent = '0';
+      document.getElementById('charCount').textContent = '0';
+      isSaved = true;
+      document.getElementById('statusBadge').classList.add('hidden');
+    }
+
+    // ── Load Document Into Editor ─────────────────────────────
+    async function openDocument(id, title) {
+      try {
+        const res = await fetch(`${API_BASE}/documents/${id}`);
+        if (!res.ok) throw new Error('Doküman yüklenemedi.');
+        const doc  = await res.json();
+        const data = JSON.parse(doc.data);
+
+        quill.setContents(data.content || []);
+        document.getElementById('docTitle').value = data.title || title || 'Doküman';
+        document.getElementById('lastSaved').textContent = `Son kaydedilme: ${new Date(doc.datetime).toLocaleString('tr-TR')} — ID #${doc.id}`;
+        isSaved = true;
+        showStatus('Yüklendi', 'emerald');
+
+        // Highlight active
+        document.querySelectorAll('.doc-item').forEach(el => el.classList.remove('active'));
+        document.getElementById(`doc-${id}`)?.classList.add('active');
+      } catch(err) {
+        showToast('error', 'Yükleme Hatası', err.message);
+      }
+    }
+
+    // ── Load Sidebar Documents ────────────────────────────────
+    async function loadDocuments() {
+      try {
+        const res  = await fetch(`${API_BASE}/documents`);
+        if (!res.ok) throw new Error();
+        const docs = await res.json();
+        renderDocList(docs);
+      } catch {
+        // silently fail — API may not be running yet
+      }
+    }
+
+    function renderDocList(docs) {
+      const list   = document.getElementById('docList');
+      const noMsg  = document.getElementById('noDocsMsg');
+
+      if (!docs || docs.length === 0) {
+        noMsg.style.display = 'block';
+        return;
+      }
+      noMsg.style.display = 'none';
+
+      // Remove old items (keep noDocsMsg)
+      list.querySelectorAll('.doc-item').forEach(el => el.remove());
+
+      docs.forEach(doc => {
+        let title = 'Doküman';
+        try { title = JSON.parse(doc.data).title || 'İsimsiz'; } catch {}
+
+        const dateStr = new Date(doc.datetime).toLocaleDateString('tr-TR', { day:'2-digit', month:'short', year:'2-digit' });
+
+        const el = document.createElement('button');
+        el.id        = `doc-${doc.id}`;
+        el.className = 'doc-item w-full text-left px-3 py-2.5 rounded-lg transition-all cursor-pointer flex flex-col gap-0.5';
+        el.innerHTML = `
+          <span class="text-sm font-medium text-slate-300 truncate">${escHtml(title)}</span>
+          <span class="text-xs text-slate-600">${dateStr} · #${doc.id}</span>
+        `;
+        el.onclick = () => openDocument(doc.id, title);
+        list.appendChild(el);
+      });
+    }
+
+    function escHtml(str) {
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // ── Toast ─────────────────────────────────────────────────
+    let toastTimer;
+    function showToast(type, title, message) {
+      const toast     = document.getElementById('toast');
+      const icon      = document.getElementById('toastIcon');
+      const toastTtl  = document.getElementById('toastTitle');
+      const toastMsg  = document.getElementById('toastMsg');
+
+      clearTimeout(toastTimer);
+
+      const isSuccess = type === 'success';
+      toast.className = toast.className
+        .replace(/bg-\S+/g,'')
+        .replace(/border-\S+/g,'');
+
+      if (isSuccess) {
+        toast.classList.add('bg-slate-800', 'border', 'border-emerald-500/40');
+        icon.className  = 'w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 bg-emerald-500/20';
+        icon.innerHTML  = `<svg class="w-4 h-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>`;
+        toastTtl.className = 'text-sm font-semibold text-emerald-400';
+      } else {
+        toast.classList.add('bg-slate-800', 'border', 'border-red-500/40');
+        icon.className  = 'w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 bg-red-500/20';
+        icon.innerHTML  = `<svg class="w-4 h-4 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>`;
+        toastTtl.className = 'text-sm font-semibold text-red-400';
+      }
+
+      toastTtl.textContent = title;
+      toastMsg.textContent  = message;
+
+      // Animate in
+      toast.style.opacity   = '1';
+      toast.style.transform = 'translateY(0)';
+      toast.classList.remove('pointer-events-none');
+
+      toastTimer = setTimeout(() => {
+        toast.style.opacity   = '0';
+        toast.style.transform = 'translateY(1rem)';
+        toast.classList.add('pointer-events-none');
+      }, 4000);
+    }
+
+    // ── Keyboard shortcut: Ctrl+S ─────────────────────────────
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+        e.preventDefault();
+        saveDocument();
+      }
+    });
+
+    // ── Init ──────────────────────────────────────────────────
+    loadDocuments();
+  </script>
+</body>
+</html>

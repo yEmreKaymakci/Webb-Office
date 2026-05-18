@@ -1,0 +1,34 @@
+# ── .NET / ASP.NET Core ──────────────────────────────────────
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.vscode/
+*.DotSettings.user
+
+# Publish output
+publish/
+out/
+
+# NuGet
+*.nupkg
+.nuget/
+packages/
+
+# Secrets — never commit real passwords!
+appsettings.Development.json
+appsettings.Production.json
+
+# ── OS ────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Node (if added later) ─────────────────────────────────────
+node_modules/
+npm-debug.log*
+
+# ── Logs ─────────────────────────────────────────────────────
+*.log
+logs/
