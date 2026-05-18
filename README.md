@@ -75,3 +75,10 @@ Swagger UI: `http://localhost:5000/swagger`
 | Kısayol     | İşlem            |
 |-------------|------------------|
 | `Ctrl + S`  | Dokümanı Kaydet  |
+
+
+<br />
+## Proje Görseli
+<br />
+<img width="1918" height="881" alt="Ekran görüntüsü 2026-05-19 001648" src="https://github.com/user-attachments/assets/1fe2fcc3-2e0a-4e22-9f32-088bef57ea6f" />
+
