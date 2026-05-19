@@ -7,6 +7,8 @@
   <meta name="description" content="Webb Office: Modern, tarayıcı tabanlı zengin metin editörü." />
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <!-- html2pdf.js for client-side PDF generation -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <!-- Quill Rich Text Editor -->
   <link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet" />
   <script src="https://cdn.quilljs.com/1.3.7/quill.min.js"></script>
@@ -100,6 +102,36 @@
         </svg>
         Yeni
       </button>
+
+      <!-- Download Dropdown -->
+      <div class="relative inline-block text-left" id="downloadDropdownContainer">
+        <button id="btnDownload" onclick="toggleDownloadDropdown(event)"
+          class="flex items-center gap-2 px-4 py-2 text-sm font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/60 rounded-lg transition-all active:scale-95">
+          <svg class="w-4 h-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+          </svg>
+          <span>İndir</span>
+          <svg class="w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+          </svg>
+        </button>
+        
+        <!-- Dropdown Menu -->
+        <div id="downloadDropdownMenu" class="hidden absolute right-0 mt-2 w-48 rounded-xl bg-slate-850 border border-slate-700/80 shadow-2xl z-50 py-1.5 focus:outline-none overflow-hidden" style="background-color: #1e293b;">
+          <button onclick="exportDoc('pdf')" class="w-full text-left px-4 py-2.5 text-xs text-slate-300 hover:text-white hover:bg-blue-600/30 flex items-center gap-2.5 transition-all">
+            <span class="text-rose-500 font-bold w-6">PDF</span> PDF Belgesi (.pdf)
+          </button>
+          <button onclick="exportDoc('docx')" class="w-full text-left px-4 py-2.5 text-xs text-slate-300 hover:text-white hover:bg-blue-600/30 flex items-center gap-2.5 transition-all">
+            <span class="text-blue-500 font-bold w-6">DOC</span> Word Belgesi (.docx)
+          </button>
+          <button onclick="exportDoc('html')" class="w-full text-left px-4 py-2.5 text-xs text-slate-300 hover:text-white hover:bg-blue-600/30 flex items-center gap-2.5 transition-all">
+            <span class="text-emerald-500 font-bold w-6">HTML</span> HTML Sayfası (.html)
+          </button>
+          <button onclick="exportDoc('txt')" class="w-full text-left px-4 py-2.5 text-xs text-slate-300 hover:text-white hover:bg-blue-600/30 flex items-center gap-2.5 transition-all">
+            <span class="text-amber-500 font-bold w-6">TXT</span> Düz Metin Belgesi (.txt)
+          </button>
+        </div>
+      </div>
 
       <!-- Save -->
       <button id="btnSave" onclick="saveDocument()"
@@ -315,13 +347,28 @@
       document.getElementById('statusBadge').classList.add('hidden');
     }
 
-    // ── Load Document Into Editor ─────────────────────────────
+    // ── Open Document Into Editor ─────────────────────────────
     async function openDocument(id, title) {
       try {
         const res = await fetch(`${API_BASE}/documents/${id}`);
         if (!res.ok) throw new Error('Doküman yüklenemedi.');
         const doc  = await res.json();
-        const data = JSON.parse(doc.data);
+        
+        // Double deserialization and type robustness bug fix
+        let data;
+        if (typeof doc.data === 'string') {
+          try {
+            data = JSON.parse(doc.data);
+            if (typeof data === 'string') {
+              data = JSON.parse(data);
+            }
+          } catch (e) {
+            console.error("JSON parse error:", e);
+            data = { title: title || 'Doküman', content: [], html: doc.data };
+          }
+        } else {
+          data = doc.data;
+        }
 
         quill.setContents(data.content || []);
         document.getElementById('docTitle').value = data.title || title || 'Doküman';
@@ -364,7 +411,15 @@
 
       docs.forEach(doc => {
         let title = 'Doküman';
-        try { title = JSON.parse(doc.data).title || 'İsimsiz'; } catch {}
+        try { 
+          let parsedData = typeof doc.data === 'string' ? JSON.parse(doc.data) : doc.data;
+          if (typeof parsedData === 'string') {
+            parsedData = JSON.parse(parsedData);
+          }
+          title = parsedData.title || 'İsimsiz'; 
+        } catch(e) {
+          console.error("Error parsing title:", e);
+        }
 
         const dateStr = new Date(doc.datetime).toLocaleDateString('tr-TR', { day:'2-digit', month:'short', year:'2-digit' });
 
@@ -382,6 +437,160 @@
 
     function escHtml(str) {
       return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // ── Download Dropdown Toggler ─────────────────────────────
+    function toggleDownloadDropdown(event) {
+      event.stopPropagation();
+      const menu = document.getElementById('downloadDropdownMenu');
+      menu.classList.toggle('hidden');
+    }
+
+    // Close dropdown when clicking outside
+    document.addEventListener('click', (e) => {
+      const container = document.getElementById('downloadDropdownContainer');
+      const menu = document.getElementById('downloadDropdownMenu');
+      if (container && !container.contains(e.target) && menu) {
+        menu.classList.add('hidden');
+      }
+    });
+
+    // Helper to trigger direct browser downloads
+    function downloadFile(content, mimeType, filename) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // ── Document Exporter (Client-side with rich support) ────
+    async function exportDoc(format) {
+      const menu = document.getElementById('downloadDropdownMenu');
+      if (menu) menu.classList.add('hidden');
+
+      const title = document.getElementById('docTitle').value.trim() || 'İsimsiz Doküman';
+      const cleanTitle = title.replace(/[^a-zA-Z0-9çgöşüıÇĞÖŞÜİ\s-]/g, '').trim() || 'dokuman';
+
+      showToast('success', 'İndirme Başlatıldı', `Doküman ${format.toUpperCase()} formatında hazırlanıyor...`);
+
+      try {
+        switch (format) {
+          case 'txt':
+            const text = quill.getText();
+            downloadFile(text, 'text/plain;charset=utf-8', `${cleanTitle}.txt`);
+            break;
+
+          case 'html':
+            const htmlContent = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>${title}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      line-height: 1.6;
+      color: #334155;
+      max-width: 800px;
+      margin: 40px auto;
+      padding: 0 20px;
+    }
+    h1, h2, h3, h4 { color: #0f172a; margin-top: 1.5em; }
+    blockquote {
+      border-left: 4px solid #3b82f6;
+      padding-left: 16px;
+      margin-left: 0;
+      color: #64748b;
+      font-style: italic;
+    }
+    pre {
+      background: #f1f5f9;
+      padding: 16px;
+      border-radius: 8px;
+      overflow-x: auto;
+    }
+    a { color: #2563eb; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <h1>${title}</h1>
+  <hr style="border: 0; border-top: 1px solid #e2e8f0; margin-bottom: 30px;">
+  <div class="content">${quill.root.innerHTML}</div>
+</body>
+</html>`;
+            downloadFile(htmlContent, 'text/html;charset=utf-8', `${cleanTitle}.html`);
+            break;
+
+          case 'docx':
+            // Office HTML Word Template
+            const docxContent = `<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+<head>
+  <title>${title}</title>
+  <!--[if gte mso 9]>
+  <xml>
+    <o:DocumentProperties>
+      <o:Author>Webb Office</o:Author>
+      <o:Title>${title}</o:Title>
+    </o:DocumentProperties>
+    <w:WordDocument>
+      <w:View>Print</w:View>
+      <w:Zoom>100</w:Zoom>
+      <w:DoNotOptimizeForBrowser/>
+    </w:WordDocument>
+  </xml>
+  <![endif]-->
+  <style>
+    body { font-family: Arial, sans-serif; line-height: 1.6; }
+    blockquote { border-left: 4px solid #3b82f6; padding-left: 12px; color: #555; }
+  </style>
+</head>
+<body>
+  <h1>${title}</h1>
+  <hr/>
+  <div>${quill.root.innerHTML}</div>
+</body>
+</html>`;
+            downloadFile(docxContent, 'application/msword', `${cleanTitle}.doc`);
+            break;
+
+          case 'pdf':
+            // Dynamic white print element for PDF matching original styling
+            const element = document.createElement('div');
+            element.className = 'ql-editor';
+            element.style.background = '#ffffff';
+            element.style.color = '#1e293b';
+            element.style.padding = '40px';
+            element.style.fontFamily = 'Inter, sans-serif';
+            element.innerHTML = `
+              <h1 style="color:#0f172a; font-size:24px; font-weight:700; margin-bottom:8px;">${title}</h1>
+              <hr style="border:0; border-top:1px solid #e2e8f0; margin-bottom:24px;">
+              <div>${quill.root.innerHTML}</div>
+            `;
+            
+            const opt = {
+              margin:       15,
+              filename:     `${cleanTitle}.pdf`,
+              image:        { type: 'jpeg', quality: 0.98 },
+              html2canvas:  { scale: 2, useCORS: true, logging: false },
+              jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            };
+            
+            // Client side PDF generation
+            await html2pdf().from(element).save();
+            break;
+        }
+        showToast('success', 'İndirme Tamamlandı', `${title} dosyası başarıyla indirildi.`);
+      } catch (err) {
+        console.error('Export error:', err);
+        showToast('error', 'Dosya İndirilemedi', err.message || 'Bilinmeyen bir indirme hatası oluştu.');
+      }
     }
 
     // ── Toast ─────────────────────────────────────────────────

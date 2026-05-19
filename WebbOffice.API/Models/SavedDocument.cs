@@ -21,9 +21,9 @@ public class SavedDocument
 
     /// <summary>
     /// Full document payload from the frontend editor serialised as JSON.
-    /// Stored as MySQL JSON column for efficient querying.
+    /// Stored as MySQL JSON or LONGTEXT column.
     /// </summary>
     [Required]
-    [Column("data", TypeName = "json")]
+    [Column("data", TypeName = "longtext")]
     public string Data { get; set; } = "{}";
 }
